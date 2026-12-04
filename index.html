@@ -2,19 +2,26 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>4th Grade: Bug Squasher</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     * {
       -webkit-tap-highlight-color: transparent;
       -webkit-touch-callout: none;
-      user-select: none;
     }
     html, body {
       touch-action: manipulation;
       overscroll-behavior: none;
     }
+    button {
+      user-select: none;
+      -webkit-user-select: none;
+    }
     input {
-      user-select: text;
+      user-select: text !important;
+      -webkit-user-select: text !important;
+      pointer-events: auto !important;
     }
   </style>
 </head>
@@ -23,10 +30,20 @@
   <div id="app" class="max-w-4xl mx-auto p-3 md:p-6"></div>
 
   <script>
+    // ==================== GOOGLE FORM CONNECTION (2 COLUMNS) ====================
+    const GOOGLE_FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSeV9UY8q7MGy4hrPrz8S4guh5sr3gMSBWGj2oFe1a24Z3nEXA/formResponse";
+    const ENTRY_GRADE = "entry.698645312";
+    const ENTRY_STARS = "entry.463989325";
+
+    const GRADE_LABEL = "4thGrade";
     const REQUIRED_GRADE = 4;
     const ACTIVITY_SLUG = "4-bug-squasher";
     const STATION_TITLE = "Bug Squasher";
-    const ALLOWED_CODES = ["4a4a", "4b4b"];
+    const CLASS_DIRECTORY = {
+      "4a4a": { classCode: "4a4a", className: "4th Grade A", grade: 4 },
+      "4b4b": { classCode: "4b4b", className: "4th Grade B", grade: 4 }
+    };
+    const ALLOWED_CODES = Object.keys(CLASS_DIRECTORY);
 
     // ==================== IPAD / BLUETOOTH KEYBOARD WEB AUDIO ====================
     let audioCtx = null;
@@ -135,51 +152,86 @@
       } catch (e) {}
     }
 
+    document.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      playTone("bonk");
+      if (session && !bugState.gameOver && !bugState.done && !bugState.showingGuide) {
+        bugState.feedback = {
+          ok: false,
+          text: "Use Left-Click on a computer, or Tap on a tablet!"
+        };
+        renderBugGame();
+      }
+    });
+
+    // ==================== SILENT GOOGLE FORM SUBMISSION (2 COLUMNS) ====================
+    let formSubmitted = false;
+
+    function submitResultToGoogleForm() {
+      if (formSubmitted) return;
+
+      formSubmitted = true;
+      const formData = new URLSearchParams();
+      formData.append(ENTRY_GRADE, GRADE_LABEL);
+      formData.append(ENTRY_STARS, String(bugState.starsEarned));
+
+      fetch(GOOGLE_FORM_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: formData.toString()
+      }).catch(err => console.error("Form sync error:", err));
+    }
+
     // ==================== SESSION & PROGRESS STATE (4A & 4B ONLY) ====================
     let session = null;
     try {
-      const saved = localStorage.getItem("csweek_g4_session");
+      const saved = localStorage.getItem("csweek_g4_bugsquasher_session");
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Number(parsed.grade) === REQUIRED_GRADE && ALLOWED_CODES.includes(parsed.classCode)) {
           session = parsed;
         } else {
-          localStorage.removeItem("csweek_g4_session");
+          localStorage.removeItem("csweek_g4_bugsquasher_session");
         }
       }
     } catch (e) {}
 
-    let savedAttempt = JSON.parse(localStorage.getItem("csweek_bugsquasher_attempt") || "null");
+    let savedAttempt = null;
+    try {
+      savedAttempt = JSON.parse(localStorage.getItem("csweek_bugsquasher_attempt") || "null");
+    } catch (e) {}
 
     function persistAttempt() {
-      localStorage.setItem("csweek_bugsquasher_attempt", JSON.stringify({
-        lives: bugState.lives,
-        starsEarned: bugState.starsEarned,
-        levelIdx: bugState.levelIdx,
-        gameOver: bugState.gameOver,
-        done: bugState.done
-      }));
+      try {
+        localStorage.setItem("csweek_bugsquasher_attempt", JSON.stringify({
+          lives: bugState.lives,
+          starsEarned: bugState.starsEarned,
+          levelIdx: bugState.levelIdx,
+          gameOver: bugState.gameOver,
+          done: bugState.done
+        }));
+      } catch (e) {}
     }
 
     function recordLevelStar(levelNum) {
       if (levelNum > bugState.starsEarned) {
         bugState.starsEarned = levelNum;
         persistAttempt();
-        if (session && ALLOWED_CODES.includes(session.classCode)) {
-          google.script.run
-            .withFailureHandler((err) => {
-              alert("Sheet Permission Error: " + err.message);
-            })
-            .saveClassStar(session.classCode, ACTIVITY_SLUG, levelNum);
-        }
       }
     }
 
     function switchClass() {
-      localStorage.removeItem("csweek_g4_session");
-      localStorage.removeItem("csweek_bugsquasher_attempt");
+      if (!formSubmitted && bugState.starsEarned > 0) {
+        submitResultToGoogleForm();
+      }
+      try {
+        localStorage.removeItem("csweek_g4_bugsquasher_session");
+        localStorage.removeItem("csweek_bugsquasher_attempt");
+      } catch (e) {}
       session = null;
       savedAttempt = null;
+      formSubmitted = false;
       bugState = {
         levelIdx: 0,
         lives: 3,
@@ -202,9 +254,7 @@
       {
         type: "SEQUENCE",
         title: "Level 1: Direction Bug",
-        hint: "One arrow sends 🤖 into a Red Laser ⚡! Tap the buggy arrow block and fix it so 🤖 reaches 🔋!",
-        // 4x4 grid: Start (3,0), Goal (0,2), Lasers at (2,0), (1,0), (1,2)
-        // Correct path: RIGHT (3,1) -> UP (2,1) -> UP (1,1) -> UP (0,1) -> RIGHT (0,2)
+        hint: "One arrow sends 🤖 into a Red Laser ⚡! Tap or click the buggy arrow block and fix it so 🤖 reaches 🔋!",
         start: { r: 3, c: 0 },
         goal: { r: 0, c: 2 },
         lasers: [
@@ -230,11 +280,10 @@
         type: "LOOP",
         title: "Level 2: Loop Counter Bug",
         hint: "Tank starts at 0 🔋 and needs EXACTLY 5 Fuel Cells 🔋! Fix the REPEAT loop number!",
-        // Starts at 0 fuel. Needs REPEAT 5 TIMES (+1 fuel each) = 5/5!
         targetFuel: 5,
         initialBlocks: [
           { id: "START",   label: "🚀 START ENGINE (0 🔋)",   editable: false },
-          { id: "REP_8",   label: "🔁 REPEAT 8 TIMES:",       editable: true }, // <-- BUG! Should be REPEAT 5 TIMES
+          { id: "REP_8",   label: "🔁 REPEAT 8 TIMES:",       editable: true }, // <-- BUG!
           { id: "PUMP",    label: "⛽ PUMP +1 FUEL CELL",     editable: false },
           { id: "LAUNCH",  label: "🛸 LAUNCH ROCKET!",        editable: false }
         ],
@@ -305,6 +354,7 @@
     }
 
     function beginFromGuide() {
+      unlockAudio();
       playTone("tap");
       bugState.showingGuide = false;
       initBugLevel(bugState.levelIdx);
@@ -346,7 +396,7 @@
       };
       bugState.feedback = {
         ok: true,
-        text: `🔧 Updated Block #${bugState.selectedBlockIdx + 1}! Now tap "▶️ TEST FIX!" to run the program!`
+        text: `🔧 Updated Block #${bugState.selectedBlockIdx + 1}! Now tap or click "▶️ TEST FIX!" to run the program!`
       };
       bugState.selectedBlockIdx = null;
       renderBugGame();
@@ -361,6 +411,7 @@
         bugState.gameOver = true;
         bugState.running = false;
         persistAttempt();
+        submitResultToGoogleForm();
         renderBugGame();
       } else {
         playTone("bonk");
@@ -388,6 +439,7 @@
     async function runBugTest() {
       if (bugState.running || bugState.gameOver || bugState.done) return;
       const lvl = BUG_LEVELS[bugState.levelIdx];
+      unlockAudio();
       bugState.running = true;
       bugState.selectedBlockIdx = null;
       bugState.feedback = null;
@@ -444,14 +496,12 @@
         bugState.simVisual = { fuel: 0, exploded: false, launched: false };
         renderBugGame();
 
-        // Step 0: Start Engine (0 fuel)
         await new Promise(r => setTimeout(r, 400));
         bugState.simStep = 0;
         bugState.simVisual.fuel = 0;
         playTone("step");
         renderBugGame();
 
-        // Step 1 & 2: Repeat pump
         await new Promise(r => setTimeout(r, 400));
         bugState.simStep = 1;
         const repBlockId = bugState.blocks[1].id;
@@ -471,7 +521,6 @@
           renderBugGame();
         }
 
-        // Step 3: Launch
         await new Promise(r => setTimeout(r, 400));
         bugState.simStep = 3;
         if (bugState.simVisual.fuel === lvl.targetFuel) {
@@ -495,7 +544,6 @@
         playTone("step");
         renderBugGame();
 
-        // Test Blue Chip on Block 1
         await new Promise(r => setTimeout(r, 460));
         bugState.simStep = 1;
         const b1 = bugState.blocks[1].id;
@@ -509,7 +557,6 @@
           return;
         }
 
-        // Test Amber Chip on Block 2
         await new Promise(r => setTimeout(r, 460));
         bugState.simStep = 2;
         const b2 = bugState.blocks[2].id;
@@ -543,6 +590,7 @@
         bugState.done = true;
         bugState.running = false;
         persistAttempt();
+        submitResultToGoogleForm();
         renderBugGame();
       }
     }
@@ -562,9 +610,12 @@
 
       return `
         <div class="bg-white rounded-2xl shadow-sm px-3 md:px-4 py-2.5 mb-3 flex flex-wrap items-center justify-between gap-2 border-2 border-emerald-200">
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
             <span class="text-xs font-extrabold uppercase tracking-wider bg-amber-100 text-amber-800 px-3 py-1 rounded-full">
               ${session.className}
+            </span>
+            <span class="text-xs font-bold bg-sky-100 text-sky-800 px-2.5 py-1 rounded-full">
+              📱 Tap on Tablet | 🖱️ Left-Click on Computer
             </span>
           </div>
           <div class="flex items-center gap-2">
@@ -600,8 +651,8 @@
           <div class="grid md:grid-cols-3 gap-3 mb-5 text-center">
             <div class="bg-emerald-50 border-2 border-emerald-400 rounded-2xl p-4">
               <div class="text-3xl mb-1">1️⃣ 👆</div>
-              <div class="text-sm font-black text-emerald-950">Tap the Buggy Block</div>
-              <p class="text-xs font-bold text-slate-600 mt-1">Read the code blocks and tap the editable one causing the error.</p>
+              <div class="text-sm font-black text-emerald-950">Tap or Left-Click the Buggy Block</div>
+              <p class="text-xs font-bold text-slate-600 mt-1">Read the code blocks and select the editable one causing the error.</p>
             </div>
             <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4">
               <div class="text-3xl mb-1">2️⃣ 🔧</div>
@@ -610,13 +661,13 @@
             </div>
             <div class="bg-sky-50 border-2 border-sky-400 rounded-2xl p-4">
               <div class="text-3xl mb-1">3️⃣ ▶️</div>
-              <div class="text-sm font-black text-sky-950">Tap "TEST FIX!"</div>
+              <div class="text-sm font-black text-sky-950">Select "TEST FIX!"</div>
               <p class="text-xs font-bold text-slate-600 mt-1">Watch your fixed code run to earn your ⭐ Star!</p>
             </div>
           </div>
 
           <div class="bg-slate-100 border-2 border-slate-300 rounded-2xl p-3 mb-5 text-center text-xs font-bold text-slate-600">
-            ⌨️ <strong>Bluetooth Keyboard Tip:</strong> Press keys <span class="bg-white px-2 py-0.5 rounded border">1</span>–<span class="bg-white px-2 py-0.5 rounded border">5</span> to select blocks &amp; <span class="bg-white px-2 py-0.5 rounded border">Enter</span> to Test Fix!
+            📱 <strong>Tablet:</strong> Tap blocks with your finger &nbsp;|&nbsp; 🖱️ <strong>Computer:</strong> Left-Click blocks (or press keys <span class="bg-white px-2 py-0.5 rounded border">1</span>–<span class="bg-white px-2 py-0.5 rounded border">5</span> &amp; <span class="bg-white px-2 py-0.5 rounded border">Enter</span>)
           </div>
 
           <button type="button" onclick="beginFromGuide()"
@@ -627,26 +678,59 @@
       `;
     }
 
+    function handleLoginSubmit(e) {
+      if (e) e.preventDefault();
+      playTone("tap");
+      const inputEl = document.getElementById("classCodeInput");
+      const errBox = document.getElementById("loginError");
+      const code = (inputEl ? inputEl.value : "").trim().toLowerCase();
+
+      if (!code) {
+        errBox.textContent = "Please type 4a4a or 4b4b first!";
+        errBox.classList.remove("hidden");
+        return;
+      }
+
+      const matchedClass = CLASS_DIRECTORY[code];
+      if (!matchedClass) {
+        playTone("bonk");
+        errBox.textContent = "Access denied! Only 4th Grade A (4a4a) and 4th Grade B (4b4b) can play this game.";
+        errBox.classList.remove("hidden");
+        return;
+      }
+
+      session = matchedClass;
+      try {
+        localStorage.setItem("csweek_g4_bugsquasher_session", JSON.stringify(session));
+      } catch (err) {}
+      bugState.showingGuide = true;
+      renderVisualGuide();
+    }
+
     function renderLoginScreen() {
       document.getElementById("app").innerHTML = `
         <div class="min-h-[85vh] flex items-center justify-center">
           <div class="bg-white rounded-3xl shadow-xl max-w-md w-full p-7 border-4 border-amber-400">
-            <div class="text-center mb-6">
+            <div class="text-center mb-5">
               <div class="inline-block bg-emerald-100 text-emerald-800 font-extrabold text-xs uppercase tracking-wider px-3 py-1 rounded-full mb-2">
                 4th Grade A & B • Station 2
               </div>
               <div class="text-6xl mb-2">🐛</div>
               <h1 class="text-2xl md:text-3xl font-extrabold text-slate-800">${STATION_TITLE}</h1>
               <p class="text-slate-600 text-sm font-medium mt-1">Find and fix the broken code block in 3 programs with <strong>3 ❤️ Lives</strong>!</p>
+              <div class="mt-3 bg-sky-50 border border-sky-200 rounded-xl p-2.5 text-xs font-bold text-sky-800">
+                📱 <strong>Tablet / Touch:</strong> Tap buttons with your finger<br>
+                🖱️ <strong>Computer / Chromebook:</strong> Left-click buttons with your mouse
+              </div>
             </div>
 
-            <form id="loginForm" class="space-y-4">
+            <form id="loginForm" onsubmit="handleLoginSubmit(event)" class="space-y-4">
               <div>
-                <label class="block text-center text-sm font-bold text-slate-700 mb-2">
+                <label for="classCodeInput" class="block text-center text-sm font-bold text-slate-700 mb-2">
                   Enter Your Class Code (4a4a or 4b4b)
                 </label>
-                <input id="classCodeInput" type="text" placeholder="4a4a" required
-                  class="w-full text-center text-3xl font-extrabold tracking-widest uppercase px-4 py-4 rounded-2xl border-2 border-slate-300 focus:border-amber-500 focus:outline-none" />
+                <input id="classCodeInput" type="text" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="4a4a" required
+                  class="w-full text-center text-3xl font-extrabold tracking-widest uppercase px-4 py-4 rounded-2xl border-2 border-slate-300 focus:border-amber-500 focus:outline-none bg-white" />
               </div>
 
               <div id="loginError" class="hidden bg-rose-100 text-rose-700 font-bold text-sm p-3 rounded-xl text-center"></div>
@@ -659,49 +743,6 @@
           </div>
         </div>
       `;
-
-      document.getElementById("loginForm").onsubmit = (e) => {
-        e.preventDefault();
-        playTone("tap");
-        const code = document.getElementById("classCodeInput").value.trim().toLowerCase();
-        const errBox = document.getElementById("loginError");
-        const btn = document.getElementById("loginBtn");
-
-        if (!code) return;
-        if (!ALLOWED_CODES.includes(code)) {
-          playTone("bonk");
-          errBox.textContent = "Access denied! Only 4th Grade A (4a4a) and 4th Grade B (4b4b) can play this game.";
-          errBox.classList.remove("hidden");
-          return;
-        }
-
-        btn.disabled = true;
-        btn.textContent = "Checking Code...";
-        errBox.classList.add("hidden");
-
-        google.script.run
-          .withSuccessHandler((res) => {
-            btn.disabled = false;
-            btn.textContent = "Next: How to Play! ➡️";
-            if (!res.valid) {
-              playTone("bonk");
-              errBox.textContent = res.error;
-              errBox.classList.remove("hidden");
-              return;
-            }
-            session = { classCode: res.classCode, className: res.className, grade: res.grade };
-            localStorage.setItem("csweek_g4_session", JSON.stringify(session));
-            bugState.showingGuide = true;
-            renderVisualGuide();
-          })
-          .withFailureHandler(() => {
-            btn.disabled = false;
-            btn.textContent = "Next: How to Play! ➡️";
-            errBox.textContent = "Connection error—please try again!";
-            errBox.classList.remove("hidden");
-          })
-          .verifyClassCode(code, REQUIRED_GRADE);
-      };
     }
 
     function renderSimulationStage(lvl) {
@@ -788,7 +829,7 @@
             </p>
             <div class="text-4xl my-5 tracking-widest">${"⭐".repeat(bugState.starsEarned) || "🐛"}</div>
             <div class="bg-slate-100 text-slate-700 font-bold p-4 rounded-2xl">
-              Your earned stars are saved! Move to the next QR station!
+              Your earned stars have been sent! Move to the next QR station!
             </div>
           </div>`;
         return;
@@ -804,7 +845,7 @@
             </p>
             <div class="text-4xl my-5 tracking-widest">⭐⭐⭐</div>
             <div class="bg-emerald-50 text-emerald-800 font-bold p-4 rounded-2xl border border-emerald-200">
-              Your 3 stars are recorded! You finished all 4th Grade Stations!
+              Your 3 stars have been sent! You finished all 4th Grade Stations!
             </div>
           </div>`;
         return;
@@ -825,7 +866,7 @@
 
         const badgeText = !b.editable
           ? "🔒 Fixed"
-          : (isSelected ? "Editing ✏️" : "Tap to Fix");
+          : (isSelected ? "Editing ✏️" : "Tap / Click");
 
         return `
           <button type="button" tabindex="-1" onclick="selectBlock(${i})" ${bugState.running ? "disabled" : ""}
@@ -879,7 +920,7 @@
 
           <div class="bg-white p-4 rounded-3xl shadow-md border-2 border-slate-200">
             <div class="text-xs font-extrabold uppercase text-slate-500 mb-2">
-              1. Tap the Broken Block to Fix It:
+              1. Tap (Tablet) or Left-Click (Computer) the Broken Block:
             </div>
             <div class="space-y-2">
               ${blocksHTML}
