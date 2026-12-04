@@ -35,13 +35,12 @@
     const ENTRY_GRADE = "entry.698645312";
     const ENTRY_STARS = "entry.463989325";
 
-    const GRADE_LABEL = "4thGrade";
     const REQUIRED_GRADE = 4;
     const ACTIVITY_SLUG = "4-bug-squasher";
     const STATION_TITLE = "Bug Squasher";
     const CLASS_DIRECTORY = {
-      "4a4a": { classCode: "4a4a", className: "4th Grade A", grade: 4 },
-      "4b4b": { classCode: "4b4b", className: "4th Grade B", grade: 4 }
+      "4a4a": { classCode: "4a4a", className: "4th Grade A", formLabel: "4A", grade: 4 },
+      "4b4b": { classCode: "4b4b", className: "4th Grade B", formLabel: "4B", grade: 4 }
     };
     const ALLOWED_CODES = Object.keys(CLASS_DIRECTORY);
 
@@ -168,11 +167,12 @@
     let formSubmitted = false;
 
     function submitResultToGoogleForm() {
-      if (formSubmitted) return;
+      if (formSubmitted || !session) return;
 
       formSubmitted = true;
+      const classLabel = session.formLabel || (CLASS_DIRECTORY[session.classCode] && CLASS_DIRECTORY[session.classCode].formLabel) || "4A";
       const formData = new URLSearchParams();
-      formData.append(ENTRY_GRADE, GRADE_LABEL);
+      formData.append(ENTRY_GRADE, classLabel);
       formData.append(ENTRY_STARS, String(bugState.starsEarned));
 
       fetch(GOOGLE_FORM_URL, {
@@ -190,7 +190,7 @@
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Number(parsed.grade) === REQUIRED_GRADE && ALLOWED_CODES.includes(parsed.classCode)) {
-          session = parsed;
+          session = CLASS_DIRECTORY[parsed.classCode];
         } else {
           localStorage.removeItem("csweek_g4_bugsquasher_session");
         }
